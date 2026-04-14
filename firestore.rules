@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId (Auth UID)
+    // Fields:
+    //   - id: string (required)
+    //   - email: string (required, email format)
+    //   - name: string (optional)
+    //   - role: string (required, ['admin', 'user'])
+    //   - createdAt: timestamp (optional)
+    //
+    // Collection: projects
+    // Document ID: projectId
+    // Fields:
+    //   - id: string (required)
+    //   - name: string (required, 1-100 chars)
+    //   - description: string (optional, < 1000 chars)
+    //   - ownerId: string (required, matches creator UID)
+    //   - status: string (required, ['active', 'inactive'])
+    //   - createdAt: timestamp (required)
+    //
+    // Subcollection: projects/{projectId}/pipelines
+    // Fields:
+    //   - id: string (required)
+    //   - projectId: string (required)
+    //   - name: string (required)
+    //   - status: string (required, ['success', 'failed', 'running', 'pending'])
+    //   - lastRun: timestamp (optional)
+    //   - type: string (required, ['github-actions', 'gitlab-ci'])
+    //   - configYaml: string (optional)
+    //
+    // Subcollection: projects/{projectId}/logs
+    // Fields:
+    //   - id: string (required)
+    //   - projectId: string (required)
+    //   - timestamp: timestamp (required)
+    //   - level: string (required, ['info', 'warn', 'error'])
+    //   - message: string (required)
+    //   - source: string (optional)
+    //   - analysis: string (optional)
+    //
+    // Subcollection: projects/{projectId}/recommendations
+    // Fields:
+    //   - id: string (required)
+    //   - projectId: string (required)
+    //   - title: string (required)
+    //   - description: string (optional)
+    //   - type: string (required, ['scaling', 'cost', 'security'])
+    //   - impact: string (required, ['high', 'medium', 'low'])
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "bittush9534@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isProjectOwner(projectId) {
+      return isAuthenticated() && (get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function hasOnlyAllowedFields(allowedFields) {
+      return request.resource.data.keys().hasOnly(allowedFields);
+    }
+
+    function hasRequiredFields(requiredFields) {
+      return request.resource.data.keys().hasAll(requiredFields);
+    }
+
+    // ===============================================================
+    // Validation Functions
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasRequiredFields(['id', 'email', 'role']) &&
+             data.id == request.auth.uid &&
+             isValidEmail(data.email) &&
+             data.role in ['admin', 'user'] &&
+             (data.role == 'user' || isAdmin()); // Only admins can grant admin role
+    }
+
+    function isValidProject(data) {
+      return hasRequiredFields(['id', 'name', 'ownerId', 'status', 'createdAt']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.ownerId == request.auth.uid &&
+             data.status in ['active', 'inactive'] &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidPipeline(data) {
+      return hasRequiredFields(['id', 'projectId', 'name', 'status', 'type']) &&
+             data.status in ['success', 'failed', 'running', 'pending'] &&
+             data.type in ['github-actions', 'gitlab-ci'];
+    }
+
+    function isValidLog(data) {
+      return hasRequiredFields(['id', 'projectId', 'timestamp', 'level', 'message']) &&
+             data.level in ['info', 'warn', 'error'] &&
+             data.timestamp is timestamp;
+    }
+
+    function isValidRecommendation(data) {
+      return hasRequiredFields(['id', 'projectId', 'title', 'type', 'impact']) &&
+             data.type in ['scaling', 'cost', 'security'] &&
+             data.impact in ['high', 'medium', 'low'];
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && 
+                    request.resource.data.role == resource.data.role; // Cannot change own role
+      allow delete: if isAdmin();
+    }
+
+    match /projects/{projectId} {
+      allow read: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidProject(request.resource.data);
+      allow update: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin()) && isValidProject(request.resource.data);
+      allow delete: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      match /pipelines/{pipelineId} {
+        allow read: if isProjectOwner(projectId);
+        allow write: if isProjectOwner(projectId) && isValidPipeline(request.resource.data);
+      }
+
+      match /logs/{logId} {
+        allow read: if isProjectOwner(projectId);
+        allow write: if isProjectOwner(projectId) && isValidLog(request.resource.data);
+      }
+
+      match /recommendations/{recId} {
+        allow read: if isProjectOwner(projectId);
+        allow write: if isProjectOwner(projectId) && isValidRecommendation(request.resource.data);
+      }
+    }
+
+    // Default deny
+    match /{path=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and settings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "role"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "DevOps project container",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "ownerId", "status"]
+    },
+    "Pipeline": {
+      "title": "Pipeline",
+      "description": "CI/CD pipeline configuration and status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "projectId": { "type": "string" },
+        "name": { "type": "string" },
+        "status": { "type": "string", "enum": ["success", "failed", "running", "pending"] },
+        "lastRun": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["github-actions", "gitlab-ci"] },
+        "configYaml": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "name", "status", "type"]
+    },
+    "Log": {
+      "title": "Log",
+      "description": "System or application logs",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "projectId": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "level": { "type": "string", "enum": ["info", "warn", "error"] },
+        "message": { "type": "string" },
+        "source": { "type": "string" },
+        "analysis": { "type": "string" }
+      },
+      "required": ["id", "projectId", "timestamp", "level", "message"]
+    },
+    "Recommendation": {
+      "title": "Recommendation",
+      "description": "AI-generated optimization recommendation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "projectId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "type": "string", "enum": ["scaling", "cost", "security"] },
+        "impact": { "type": "string", "enum": ["high", "medium", "low"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "title", "type", "impact"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Projects list"
+    },
+    "/projects/{projectId}/pipelines/{pipelineId}": {
+      "schema": "Pipeline",
+      "description": "Pipelines for a specific project"
+    },
+    "/projects/{projectId}/logs/{logId}": {
+      "schema": "Log",
+      "description": "Logs for a specific project"
+    },
+    "/projects/{projectId}/recommendations/{recId}": {
+      "schema": "Recommendation",
+      "description": "Recommendations for a specific project"
+    }
+  }
+}
